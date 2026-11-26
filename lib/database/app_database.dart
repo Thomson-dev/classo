@@ -54,6 +54,12 @@ class AppDatabase {
         color_value INTEGER NOT NULL
       )
     ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS app_preferences (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
   }
 
   /// 1. Insert or update a timetable subject
@@ -86,6 +92,78 @@ class AppDatabase {
       'timetable_subjects',
       where: 'id = ?',
       whereArgs: [id],
+    );
+  }
+
+  /// 4. Check if user has completed onboarding
+  Future<bool> isOnboardingCompleted() async {
+    final db = await database;
+    final results = await db.query(
+      'app_preferences',
+      where: 'key = ?',
+      whereArgs: ['onboarding_completed'],
+    );
+    if (results.isEmpty) {
+      return false;
+    }
+    return results.first['value'] == 'true';
+  }
+
+  /// 5. Mark onboarding as completed
+  Future<void> setOnboardingCompleted() async {
+    final db = await database;
+    await db.insert(
+      'app_preferences',
+      {'key': 'onboarding_completed', 'value': 'true'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// 6. Check if class nudge reminders master switch is enabled (defaults to true)
+  Future<bool> isNudgeRemindersEnabled() async {
+    final db = await database;
+    final results = await db.query(
+      'app_preferences',
+      where: 'key = ?',
+      whereArgs: ['nudge_reminders_enabled'],
+    );
+    if (results.isEmpty) {
+      return true;
+    }
+    return results.first['value'] == 'true';
+  }
+
+  /// 7. Set class nudge reminders master switch
+  Future<void> setNudgeRemindersEnabled(bool enabled) async {
+    final db = await database;
+    await db.insert(
+      'app_preferences',
+      {'key': 'nudge_reminders_enabled', 'value': enabled ? 'true' : 'false'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// 8. Check if class-time DND automation master switch is enabled (defaults to true)
+  Future<bool> isDndScheduledForClasses() async {
+    final db = await database;
+    final results = await db.query(
+      'app_preferences',
+      where: 'key = ?',
+      whereArgs: ['dnd_scheduled_for_classes'],
+    );
+    if (results.isEmpty) {
+      return true;
+    }
+    return results.first['value'] == 'true';
+  }
+
+  /// 9. Set class-time DND automation master switch
+  Future<void> setDndScheduledForClasses(bool enabled) async {
+    final db = await database;
+    await db.insert(
+      'app_preferences',
+      {'key': 'dnd_scheduled_for_classes', 'value': enabled ? 'true' : 'false'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 }

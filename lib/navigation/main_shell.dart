@@ -2,14 +2,16 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../TimeTable/model/timetable_subject.dart';
 import '../TimeTable/provider/timetable_provider.dart';
 import '../TimeTable/view/TimeTable.dart';
+import '../database/app_database.dart';
 import '../home/View/HomeScreen.dart';
-import '../reminders/view/reminders_screen.dart';
 import '../settings/view/settings_screen.dart';
+import '../shared/analytics_service.dart';
 
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key});
@@ -33,6 +35,7 @@ class _MainShellState extends ConsumerState<MainShell>
   @override
   void initState() {
     super.initState();
+    FlutterNativeSplash.remove();
     WidgetsBinding.instance.addObserver(this);
     _syncDndState();
     _dndTimer = Timer.periodic(const Duration(seconds: 10), (Timer t) {
@@ -64,6 +67,18 @@ class _MainShellState extends ConsumerState<MainShell>
         return;
       }
 
+      final isDndFeatureEnabled = await AppDatabase.instance.isDndScheduledForClasses();
+      final isDndActive =
+          await _channel.invokeMethod<bool>('isDndActive') ?? false;
+
+      // If master switch is OFF, ensure DND is turned off and skip automation
+      if (!isDndFeatureEnabled) {
+        if (isDndActive) {
+          await _channel.invokeMethod('setDndMode', {'enable': false});
+        }
+        return;
+      }
+
       final subjects = ref.read(timetableProvider);
       final now = DateTime.now();
 
@@ -92,17 +107,16 @@ class _MainShellState extends ConsumerState<MainShell>
         }
       }
 
-      final isDndActive =
-          await _channel.invokeMethod<bool>('isDndActive') ?? false;
-
       if (inClassNow) {
         if (!isDndActive) {
           await _channel.invokeMethod('setDndMode', {'enable': true});
+          await AnalyticsService.instance.logDndAutoTriggered(isActivated: true);
           debugPrint('Classo DND: Class started - turned DND ON');
         }
       } else {
         if (isDndActive) {
           await _channel.invokeMethod('setDndMode', {'enable': false});
+          await AnalyticsService.instance.logDndAutoTriggered(isActivated: false);
           debugPrint('Classo DND: Class ended - turned DND OFF');
         }
       }
@@ -118,6 +132,11 @@ class _MainShellState extends ConsumerState<MainShell>
     List<TimetableSubject> subjects,
     DateTime now,
   ) async {
+    final isEnabled = await AppDatabase.instance.isNudgeRemindersEnabled();
+    if (!isEnabled) {
+      return;
+    }
+
     final reminders = <Map<String, dynamic>>[];
     for (final s in subjects) {
       int daysAhead = (s.weekday - now.weekday) % 7;
@@ -193,11 +212,15 @@ class _MainShellState extends ConsumerState<MainShell>
         'id': baseId,
         'timeMillis': start.millisecondsSinceEpoch,
         'enable': true,
+        'title': '${s.courseCode} • ${s.title}',
       });
       alarms.add({
         'id': baseId + 1,
         'timeMillis': end.millisecondsSinceEpoch,
         'enable': false,
+        'title': '${s.courseCode} • ${s.title}',
+        'startMillis': start.millisecondsSinceEpoch,
+        'endMillis': end.millisecondsSinceEpoch,
       });
     }
 
@@ -214,7 +237,7 @@ class _MainShellState extends ConsumerState<MainShell>
 
   void _onOpenSettings() {
     setState(() {
-      _currentIndex = 3;
+      _currentIndex = 2;
     });
   }
 
@@ -230,7 +253,6 @@ class _MainShellState extends ConsumerState<MainShell>
         onOpenSettings: _onOpenSettings,
       ),
       const TimetableScreen(),
-      const RemindersScreen(),
       const SettingsScreen(),
     ];
 
@@ -258,6 +280,10 @@ class _MainShellState extends ConsumerState<MainShell>
                 setState(() {
                   _currentIndex = index;
                 });
+                const names = ['TodayScreen', 'TimetableScreen', 'SettingsScreen'];
+                if (index >= 0 && index < names.length) {
+                  AnalyticsService.instance.logScreenView(names[index]);
+                }
               },
               items: const [
                 BottomNavigationBarItem(
@@ -269,11 +295,6 @@ class _MainShellState extends ConsumerState<MainShell>
                   icon: Icon(Icons.calendar_month_outlined),
                   activeIcon: Icon(Icons.calendar_month),
                   label: 'Timetable',
-                ),
-                BottomNavigationBarItem(
-                  icon: Icon(Icons.notifications_none),
-                  activeIcon: Icon(Icons.notifications),
-                  label: 'Reminders',
                 ),
                 BottomNavigationBarItem(
                   icon: Icon(Icons.tune),

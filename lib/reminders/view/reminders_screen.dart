@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../TimeTable/model/timetable_subject.dart';
 import '../../TimeTable/provider/timetable_provider.dart';
+import '../../database/app_database.dart';
 import '../model/class_reminder.dart';
 import 'widgets/add_reminder_modal.dart';
+import 'widgets/edit_reminder_modal.dart';
 import 'widgets/reminder_filter_tab.dart';
 import 'widgets/reminder_tile.dart';
 
@@ -61,12 +63,44 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen>
   late final TabController _tabController;
   bool _showUpcoming = true;
   bool _nudgeEnabled = true;
+  final Map<String, int> _customMinutes = {};
+  final Map<String, bool> _customEnabled = {};
 
   @override
   void initState() {
     super.initState();
+    _loadNudgeSetting();
     _tabController = TabController(length: 2, vsync: this);
     _tabController.addListener(_handleTabChange);
+  }
+
+  Future<void> _loadNudgeSetting() async {
+    final enabled = await AppDatabase.instance.isNudgeRemindersEnabled();
+    if (mounted) {
+      setState(() {
+        _nudgeEnabled = enabled;
+      });
+    }
+  }
+
+  Future<void> _onToggleNudge(bool value) async {
+    setState(() {
+      _nudgeEnabled = value;
+    });
+    await AppDatabase.instance.setNudgeRemindersEnabled(value);
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          value
+              ? 'Class reminders enabled'
+              : 'All class reminders paused',
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   void _handleTabChange() {
@@ -115,6 +149,55 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen>
           duration: const Duration(seconds: 2),
         ),
       );
+    }
+  }
+
+  Future<void> _openEditReminder(ClassReminder reminder) async {
+    final updated = await EditReminderModal.show(context, reminder);
+    if (updated == null || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _customMinutes[reminder.id] = updated.minutesBefore;
+      _customEnabled[reminder.id] = updated.isEnabled;
+    });
+
+    if (updated.isEnabled) {
+      try {
+        const channel = MethodChannel('classo/dnd');
+        await channel.invokeMethod('scheduleClassReminders', {
+          'reminders': [
+            {
+              'id': updated.id.hashCode & 0x7FFFFFFF,
+              'timeMillis': updated.reminderTime.millisecondsSinceEpoch,
+              'title': '${updated.courseCode} • ${updated.title}',
+              'message':
+                  'Starting in ${updated.minutesBefore} minutes at ${updated.location}',
+            }
+          ],
+        });
+      } catch (_) {}
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Updated ${updated.title} to ${updated.minutesBefore}m before',
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } else {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Disabled reminder for ${updated.title}'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
     }
   }
 
@@ -190,19 +273,26 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen>
           s.startMinute,
         );
 
-        generated.add(
-          ClassReminder(
-            id: 'rem_${s.id}',
-            subjectId: s.id,
-            title: s.title,
-            courseCode: s.courseCode,
-            type: s.type,
-            location: '${s.building} ${s.room}',
-            classTime: classTime,
-            minutesBefore: 10,
-            colorValue: s.colorValue,
-          ),
-        );
+        final reminderId = 'rem_${s.id}';
+        final minutes = _customMinutes[reminderId] ?? 10;
+        final isEnabled = _customEnabled[reminderId] ?? true;
+
+        if (isEnabled) {
+          generated.add(
+            ClassReminder(
+              id: reminderId,
+              subjectId: s.id,
+              title: s.title,
+              courseCode: s.courseCode,
+              type: s.type,
+              location: '${s.building} ${s.room}',
+              classTime: classTime,
+              minutesBefore: minutes,
+              colorValue: s.colorValue,
+              isEnabled: isEnabled,
+            ),
+          );
+        }
       }
       generated.sort((a, b) {
         return a.classTime.compareTo(b.classTime);
@@ -330,14 +420,20 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen>
                       group.dateText,
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w900,
                         color: _blue.withValues(alpha: 0.9),
                       ),
                     ),
                   ],
                 ),
               ),
-              for (final r in group.items) ReminderTile(reminder: r),
+              for (final r in group.items)
+                ReminderTile(
+                  reminder: r,
+                  onTap: () {
+                    _openEditReminder(r);
+                  },
+                ),
             ],
             if (groups.isEmpty)
               Padding(
@@ -385,9 +481,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen>
                     activeTrackColor: _blue,
                     activeColor: Colors.white,
                     onChanged: (bool value) {
-                      setState(() {
-                        _nudgeEnabled = value;
-                      });
+                      _onToggleNudge(value);
                     },
                   ),
                 ],

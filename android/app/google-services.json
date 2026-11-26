@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "154224518050",
+    "project_id": "classo-f4670",
+    "storage_bucket": "classo-f4670.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:154224518050:android:f5e57353b6c4d7484988fb",
+        "android_client_info": {
+          "package_name": "com.example.campusconnent"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBGwRBayd54stxLsa9vayi79BQVfMAbi8U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

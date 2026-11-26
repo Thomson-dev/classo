@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../model/timetable_subject.dart';
@@ -9,17 +11,80 @@ const _cream = Color(0xFFFFF6EC);
 const _blue = Color(0xFF3E64F0);
 const _dark = Color(0xFF1B2540);
 
-class ClassDetailsScreen extends ConsumerWidget {
+class ClassDetailsScreen extends ConsumerStatefulWidget {
   final TimetableSubject subject;
 
   const ClassDetailsScreen({super.key, required this.subject});
+
+  @override
+  ConsumerState<ClassDetailsScreen> createState() {
+    return _ClassDetailsScreenState();
+  }
+}
+
+class _ClassDetailsScreenState extends ConsumerState<ClassDetailsScreen>
+    with WidgetsBindingObserver {
+  static const _channel = MethodChannel('classo/dnd');
+  bool _isDndGranted = false;
+  bool _isDndActive = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _checkDndStatus();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkDndStatus();
+    }
+  }
+
+  Future<void> _checkDndStatus() async {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    try {
+      final isGranted = await _channel.invokeMethod<bool>('isDndGranted');
+      final isActive = await _channel.invokeMethod<bool>('isDndActive');
+      if (mounted) {
+        setState(() {
+          _isDndGranted = isGranted ?? false;
+          _isDndActive = isActive ?? false;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _openDndSettings() async {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod('openDndSettings');
+    } catch (_) {}
+  }
+
+  TimetableSubject get subject {
+    return widget.subject;
+  }
 
   String _two(int n) {
     return n.toString().padLeft(2, '0');
   }
 
   String _time(int h, int m) {
-    return '${_two(h)}:${_two(m)}';
+    final period = h >= 12 ? 'PM' : 'AM';
+    final h12 = h % 12 == 0 ? 12 : h % 12;
+    return '$h12:${_two(m)} $period';
   }
 
   String _dayName(int day) {
@@ -127,7 +192,7 @@ class ClassDetailsScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final now = DateTime.now();
     final nextDate = _nextDate(now);
     final isToday = now.weekday == subject.weekday;
@@ -300,38 +365,87 @@ class ClassDetailsScreen extends ConsumerWidget {
             const SizedBox(height: 16),
 
             // 8. DND scheduled card
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.nightlight_outlined, color: _blue, size: 22),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'DND scheduled · ${_time(subject.startHour, subject.startMinute)} – ${_time(subject.endHour, subject.endMinute)}',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: _dark,
+            Builder(
+              builder: (BuildContext context) {
+                final Color iconColor;
+                final IconData iconData;
+                final String statusSubtitle;
+
+                final now = DateTime.now();
+                final startMinutes = subject.startHour * 60 + subject.startMinute;
+                final endMinutes = subject.endHour * 60 + subject.endMinute;
+                final nowMinutes = now.hour * 60 + now.minute;
+                final isToday = now.weekday == subject.weekday;
+                final isOngoing = isToday && nowMinutes >= startMinutes && nowMinutes < endMinutes;
+
+                if (!_isDndGranted) {
+                  iconColor = const Color(0xFFE65100); // Amber orange
+                  iconData = Icons.nightlight_outlined;
+                  statusSubtitle = 'Not active · Tap to grant Android access';
+                } else if (isOngoing && _isDndActive) {
+                  iconColor = const Color(0xFF2E7D32); // Emerald green
+                  iconData = Icons.nightlight;
+                  statusSubtitle = 'Active now · Phone is silenced';
+                } else {
+                  iconColor = _blue;
+                  iconData = Icons.nightlight_outlined;
+                  statusSubtitle = 'Scheduled · Will silence phone during class';
+                }
+
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: !_isDndGranted ? _openDndSettings : null,
+                    borderRadius: BorderRadius.circular(18),
+                    child: Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: !_isDndGranted
+                            ? Border.all(color: const Color(0xFFE65100).withValues(alpha: 0.3), width: 1.5)
+                            : null,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(iconData, color: iconColor, size: 22),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'DND scheduled · ${_time(subject.startHour, subject.startMinute)} – ${_time(subject.endHour, subject.endMinute)}',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: _dark,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  statusSubtitle,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: !_isDndGranted ? FontWeight.w600 : FontWeight.w400,
+                                    color: iconColor,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        const Text(
-                          'Not active · Android access needed',
-                          style: TextStyle(fontSize: 12, color: Colors.black45),
-                        ),
-                      ],
+                          if (!_isDndGranted)
+                            const Icon(
+                              Icons.arrow_forward_ios,
+                              size: 14,
+                              color: Color(0xFFE65100),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-                ],
-              ),
+                );
+              },
             ),
             const SizedBox(height: 28),
 

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../TimeTable/model/timetable_subject.dart';
 import '../../TimeTable/provider/timetable_provider.dart';
+import '../../database/app_database.dart';
 import '../model/app_settings.dart';
 
 const _cream = Color(0xFFFFF6EC);
@@ -39,6 +40,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _checkDndPermission();
+    _loadDndPreference();
+  }
+
+  Future<void> _loadDndPreference() async {
+    final enabled = await AppDatabase.instance.isDndScheduledForClasses();
+    if (mounted) {
+      setState(() {
+        _settings = _settings.copyWith(scheduleDndForClasses: enabled);
+      });
+    }
   }
 
   @override
@@ -70,33 +81,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             _isSystemDndActive = isActive;
           }
         });
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _toggleSystemDnd(bool enable) async {
-    if (defaultTargetPlatform != TargetPlatform.android) {
-      return;
-    }
-    try {
-      final success = await _channel.invokeMethod<bool>(
-        'setDndMode',
-        {'enable': enable},
-      );
-      if (mounted && success == true) {
-        setState(() {
-          _isSystemDndActive = enable;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              enable
-                  ? 'Do Not Disturb turned ON (phone silenced)'
-                  : 'Do Not Disturb turned OFF (sound restored)',
-            ),
-            duration: const Duration(seconds: 2),
-          ),
-        );
       }
     } catch (_) {}
   }
@@ -243,14 +227,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     ],
                   ),
                 ),
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.black12),
+                Tooltip(
+                  message: 'Scholar',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () {},
+                    child: const CircleAvatar(
+                      radius: 20,
+                      backgroundColor: Color(0xFFE3EDFE),
+                      backgroundImage: NetworkImage(
+                        'https://api.dicebear.com/7.x/bottts/png?seed=Scholar',
+                      ),
+                    ),
                   ),
-                  child: const Icon(Icons.person_outline, color: _dark),
                 ),
               ],
             ),
@@ -348,11 +337,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   value: _settings.scheduleDndForClasses,
                   activeTrackColor: _blue,
                   activeColor: Colors.white,
-                  onChanged: (bool value) {
+                  onChanged: (bool value) async {
                     setState(() {
                       _settings =
                           _settings.copyWith(scheduleDndForClasses: value);
                     });
+                    await AppDatabase.instance.setDndScheduledForClasses(value);
+                    if (!value) {
+                      // If turned off and DND is currently active, immediately silence/turn off DND
+                      try {
+                        final isDndActive = await _channel.invokeMethod<bool>('isDndActive') ?? false;
+                        if (isDndActive) {
+                          await _channel.invokeMethod('setDndMode', {'enable': false});
+                        }
+                      } catch (_) {}
+                    }
                   },
                 ),
               ],
@@ -455,45 +454,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ] else ...[
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: const Row(
                   children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.check_circle_outline,
-                          color: _isSystemDndActive
-                              ? _blue
-                              : const Color(0xFF2E7D32),
-                          size: 20,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          _isSystemDndActive
-                              ? 'Phone silenced (DND on)'
-                              : 'DND access granted',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: _isSystemDndActive
-                                ? _blue
-                                : const Color(0xFF2E7D32),
-                          ),
-                        ),
-                      ],
+                    Icon(
+                      Icons.check_circle_outline,
+                      color: Color(0xFF2E7D32),
+                      size: 20,
                     ),
-                    TextButton(
-                      onPressed: () {
-                        _toggleSystemDnd(!_isSystemDndActive);
-                      },
-                      child: Text(
-                        _isSystemDndActive ? 'Turn off' : 'Test silence',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                    SizedBox(width: 10),
+                    Text(
+                      'DND access granted',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF2E7D32),
                       ),
                     ),
                   ],
@@ -520,93 +499,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             const Divider(color: Colors.black12, height: 1),
             const SizedBox(height: 16),
 
-            // 8. Notifications Row
-            InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () {},
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.notifications_none_outlined,
-                      color: _dark,
-                      size: 22,
-                    ),
-                    const SizedBox(width: 14),
-                    const Expanded(
-                      child: Text(
-                        'Notifications',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: _dark,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      _settings.notificationsAllowed ? 'Allowed' : 'Off',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: _muted,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.chevron_right,
-                      color: Colors.grey,
-                      size: 20,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-
-            // 9. Appearance Row
-            InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () {},
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.palette_outlined,
-                      color: _dark,
-                      size: 22,
-                    ),
-                    const SizedBox(width: 14),
-                    const Expanded(
-                      child: Text(
-                        'Appearance',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: _dark,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      _settings.appearance,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: _muted,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.chevron_right,
-                      color: Colors.grey,
-                      size: 20,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
+            
+           
           ],
         ),
       ),

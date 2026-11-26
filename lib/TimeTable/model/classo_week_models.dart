@@ -209,7 +209,7 @@ WeekSchedule weekFor(DateTime date) {
 DaySchedule dayFor(DateTime now) {
   return DaySchedule(
     date: now,
-    student: const Student(id: '1', name: 'Jamie Lee'),
+    student: const Student(id: '1', name: 'Scholar'),
     sessions: weekFor(now).sessionsOn(now),
   );
 }

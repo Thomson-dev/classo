@@ -4,11 +4,17 @@ import '../../home/model/home.dart';
 /// Available accent colours for timetable blocks.
 const defaultClassColors = <Color>[
   Color(0xFFCFE0FA), // soft blue
-  Color(0xFFFF7F66), // coral
-  Color(0xFFB7E8CF), // soft green
-  Color(0xFFFFE29A), // pastel yellow
-  Color(0xFFD8B4F8), // lilac purple
+  Color(0xFFB7E8CF), // sage green
   Color(0xFFFFB4A2), // peach
+  Color(0xFFFFE29A), // warm honey
+  Color(0xFFD8B4F8), // lilac purple
+  Color(0xFFFF7F66), // coral blaze
+  Color(0xFFA5D8FF), // sky blue
+  Color(0xFF96F2D7), // mint crisp
+  Color(0xFFE8D5B5), // earthy sand
+  Color(0xFFFFC6D9), // rose blush
+  Color(0xFFBAC8FF), // lavender blue
+  Color(0xFFBBE5ED), // glacier ice
 ];
 
 /// A draft model that holds form values to create timetable [ClassSession] objects.

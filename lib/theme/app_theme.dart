@@ -13,7 +13,7 @@ class AppTextTheme {
   static TextTheme get textTheme {
     return GoogleFonts.manropeTextTheme(
       const TextTheme(
-        // "Morning, Jamie."
+        // "Morning, Scholar."
         headlineLarge: TextStyle(
           fontSize: 30,
           fontWeight: FontWeight.w800,

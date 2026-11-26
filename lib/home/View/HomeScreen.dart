@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../TimeTable/model/timetable_subject.dart';
@@ -68,7 +70,7 @@ ClassSession _toSession(TimetableSubject s, DateTime date) {
   );
 }
 
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   final VoidCallback? onViewWeek;
   final VoidCallback? onOpenSettings;
 
@@ -77,6 +79,67 @@ class HomeScreen extends ConsumerWidget {
     this.onViewWeek,
     this.onOpenSettings,
   });
+
+  @override
+  ConsumerState<HomeScreen> createState() {
+    return _HomeScreenState();
+  }
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen>
+    with WidgetsBindingObserver {
+  static const _channel = MethodChannel('classo/dnd');
+  bool _isDndGranted = false;
+  bool _isDndActive = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _checkDndStatus();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkDndStatus();
+    }
+  }
+
+  Future<void> _checkDndStatus() async {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    try {
+      final isGranted = await _channel.invokeMethod<bool>('isDndGranted');
+      final isActive = await _channel.invokeMethod<bool>('isDndActive');
+      if (mounted) {
+        setState(() {
+          _isDndGranted = isGranted ?? false;
+          _isDndActive = isActive ?? false;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _handleDndTap() async {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    if (!_isDndGranted) {
+      try {
+        await _channel.invokeMethod('openDndSettings');
+      } catch (_) {}
+    } else {
+      widget.onOpenSettings?.call();
+    }
+  }
 
   void _openDetails(BuildContext context, List<TimetableSubject> subjects, String sessionId) {
     final subject = subjects.firstWhere(
@@ -97,7 +160,7 @@ class HomeScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final now = DateTime.now();
     final subjects = ref.watch(timetableProvider);
 
@@ -116,7 +179,7 @@ class HomeScreen extends ConsumerWidget {
 
     final day = DaySchedule(
       date: now,
-      student: const Student(id: '1', name: 'Jamie Lee'),
+      student: const Student(id: '1', name: 'Scholar'),
       sessions: todaySessions,
     );
 
@@ -170,34 +233,83 @@ class HomeScreen extends ConsumerWidget {
             if (todaySessions.isEmpty) ...[
               const SizedBox(height: 24),
               Container(
-                padding: const EdgeInsets.all(24),
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(28),
+                  boxShadow: [
+                    BoxShadow(
+                      color: _dark.withValues(alpha: 0.06),
+                      blurRadius: 16,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
                 child: Column(
                   children: [
-                    const Icon(Icons.wb_sunny_outlined, size: 44, color: _blue),
-                    const SizedBox(height: 12),
-                    Text(
-                      'No classes scheduled today',
-                      style: text.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'You have a free day! Check your full timetable to plan ahead.',
-                      textAlign: TextAlign.center,
-                      style: text.bodySmall,
-                    ),
-                    const SizedBox(height: 16),
-                    OutlinedButton(
-                      onPressed: onViewWeek,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: _blue,
-                        side: const BorderSide(color: _blue),
-                        shape: const StadiumBorder(),
+                    // Golden glowing sun icon badge
+                    Container(
+                      width: 80,
+                      height: 80,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF4D6),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: const Color(0xFFFFD270).withValues(alpha: 0.5),
+                          width: 2.5,
+                        ),
                       ),
-                      child: const Text('View Timetable'),
+                      child: const Icon(
+                        Icons.wb_sunny_rounded,
+                        size: 44,
+                        color: Color(0xFFE89A00),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Text(
+                      'All Clear Today! 🎉',
+                      style: text.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: _dark,
+                        fontSize: 24,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'You have no classes scheduled today.\nEnjoy your free time or plan ahead!',
+                      textAlign: TextAlign.center,
+                      style: text.bodyLarge?.copyWith(
+                        color: _dark.withValues(alpha: 0.70),
+                        fontSize: 14,
+                        height: 1.45,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 26),
+                    SizedBox(
+                      height: 52,
+                      child: ElevatedButton.icon(
+                        onPressed: widget.onViewWeek,
+                        icon: const Icon(Icons.calendar_month_outlined, size: 20),
+                        label: const Text(
+                          'View Timetable',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _blue,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(horizontal: 28),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(26),
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -219,7 +331,7 @@ class HomeScreen extends ConsumerWidget {
                 children: [
                   Text('The rest of your day', style: text.titleLarge),
                   TextButton(
-                    onPressed: onViewWeek,
+                    onPressed: widget.onViewWeek,
                     style: TextButton.styleFrom(
                       padding: EdgeInsets.zero,
                       minimumSize: Size.zero,
@@ -243,7 +355,11 @@ class HomeScreen extends ConsumerWidget {
               if (breaks.isNotEmpty) _BreakRow(freeBreak: breaks.first),
             ],
             const SizedBox(height: 16),
-            _DndBanner(onTap: onOpenSettings),
+            _DndBanner(
+              isGranted: _isDndGranted,
+              isActive: _isDndActive,
+              onTap: _handleDndTap,
+            ),
           ],
         ),
       ),
@@ -457,18 +573,56 @@ class _BreakRow extends StatelessWidget {
 }
 
 class _DndBanner extends StatelessWidget {
+  final bool isGranted;
+  final bool isActive;
   final VoidCallback? onTap;
 
-  const _DndBanner({this.onTap});
+  const _DndBanner({
+    required this.isGranted,
+    required this.isActive,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+
+    final Color bgColor;
+    final Color iconColor;
+    final IconData iconData;
+    final String title;
+    final String subtitle;
+
+    if (!isGranted) {
+      bgColor = _yellow;
+      iconColor = _dark;
+      iconData = Icons.nightlight_outlined;
+      title = 'Quiet classes, one step away';
+      subtitle = 'DND is off. Tap to allow access in Settings.';
+    } else if (isActive) {
+      bgColor = const Color(0xFFE8F5E9); // Soft emerald green
+      iconColor = const Color(0xFF2E7D32);
+      iconData = Icons.nightlight;
+      title = 'Class-time DND is active now';
+      subtitle = 'Phone is silenced while your class is in session.';
+    } else {
+      bgColor = Colors.white;
+      iconColor = _blue;
+      iconData = Icons.nightlight_outlined;
+      title = 'Class-time DND is ready';
+      subtitle = 'Phone will automatically silence when your classes start.';
+    }
+
     return Card(
-      color: _yellow,
+      color: bgColor,
       elevation: 0,
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: isGranted && !isActive
+            ? BorderSide(color: Colors.black.withValues(alpha: 0.06))
+            : BorderSide.none,
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: onTap,
@@ -476,25 +630,34 @@ class _DndBanner extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              const Icon(Icons.nightlight_outlined, color: _dark),
+              Icon(iconData, color: iconColor),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Quiet classes, one step away',
-                      style: text.titleMedium,
+                      title,
+                      style: text.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: _dark,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'DND is off. Allow access in Settings.',
-                      style: text.bodySmall,
+                      subtitle,
+                      style: text.bodySmall?.copyWith(
+                        color: _dark.withValues(alpha: 0.75),
+                      ),
                     ),
                   ],
                 ),
               ),
-              const Icon(Icons.arrow_forward, color: _dark),
+              Icon(
+                Icons.arrow_forward_ios,
+                size: 14,
+                color: iconColor,
+              ),
             ],
           ),
         ),

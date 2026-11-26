@@ -25,7 +25,7 @@ class Student {
     return name.split(' ').first;
   }
 
-  /// "Jamie Lee" -> "JL"
+  /// e.g. "Scholar" -> "S"
   String get initials {
     return name
         .split(' ')
@@ -175,7 +175,7 @@ class DaySchedule {
   String get greeting {
     final h = date.hour;
     final part = h < 12 ? 'Morning' : (h < 18 ? 'Afternoon' : 'Evening');
-    return '$part, ${student.firstName}.';
+    return '$part, Scholar.';
   }
 
   /// "3 classes. You've got this."
@@ -226,7 +226,7 @@ DaySchedule sampleDay() {
 
   return DaySchedule(
     date: at(8, 0),
-    student: const Student(id: '1', name: 'Jamie Lee'),
+    student: const Student(id: '1', name: 'Scholar'),
     sessions: [
       ClassSession(
         id: 'cs201',

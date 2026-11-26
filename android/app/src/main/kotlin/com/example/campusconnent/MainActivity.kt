@@ -8,6 +8,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import android.provider.CallLog
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -16,23 +17,31 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val channelName = "classo/dnd"
 
+    override fun onResume() {
+        super.onResume()
+        // Stop playing reminder alarm when user brings app to the foreground
+        ClassReminderReceiver.stopAlarm()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             val audioAttributes = AudioAttributes.Builder()
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                .setUsage(AudioAttributes.USAGE_ALARM)
                 .build()
 
             val channel = android.app.NotificationChannel(
-                "classo_class_alerts_v2",
-                "Class Reminders",
+                "classo_alarm_channel_v3",
+                "Class Alarms & Reminders",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Notifies you before upcoming scheduled classes"
+                description = "Loud ringtone alerts before upcoming scheduled classes"
                 enableVibration(true)
                 setSound(soundUri, audioAttributes)
             }
@@ -108,6 +117,9 @@ class MainActivity : FlutterActivity() {
                                     "com.example.campusconnent.ACTION_DISABLE_DND"
                                 }
                                 putExtra("enable", enable)
+                                putExtra("title", item["title"] as? String ?: "Class")
+                                putExtra("startMillis", (item["startMillis"] as? Number)?.toLong() ?: 0L)
+                                putExtra("endMillis", (item["endMillis"] as? Number)?.toLong() ?: timeMillis)
                             }
                             val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -172,6 +184,78 @@ class MainActivity : FlutterActivity() {
                                 )
                             }
                         }
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("ERROR", e.message, null)
+                    }
+                }
+                "isCallLogPermissionGranted" -> {
+                    val granted = checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    result.success(granted)
+                }
+                "requestCallLogPermission" -> {
+                    requestPermissions(arrayOf(android.Manifest.permission.READ_CALL_LOG), 102)
+                    result.success(true)
+                }
+                "getMissedCalls" -> {
+                    try {
+                        val startMillis = (call.argument<Number>("startMillis"))?.toLong() ?: 0L
+                        val endMillis = (call.argument<Number>("endMillis"))?.toLong() ?: System.currentTimeMillis()
+
+                        if (checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) !=
+                            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            result.success(emptyList<Map<String, Any>>())
+                        } else {
+                            val missedCalls = mutableListOf<Map<String, Any>>()
+                            val projection = arrayOf(
+                                CallLog.Calls.CACHED_NAME,
+                                CallLog.Calls.NUMBER,
+                                CallLog.Calls.DATE
+                            )
+                            val selection = "${CallLog.Calls.TYPE} = ? AND ${CallLog.Calls.DATE} >= ? AND ${CallLog.Calls.DATE} <= ?"
+                            val selectionArgs = arrayOf(
+                                CallLog.Calls.MISSED_TYPE.toString(),
+                                startMillis.toString(),
+                                endMillis.toString()
+                            )
+
+                            contentResolver.query(
+                                CallLog.Calls.CONTENT_URI,
+                                projection,
+                                selection,
+                                selectionArgs,
+                                "${CallLog.Calls.DATE} DESC"
+                            )?.use { cursor ->
+                                val nameIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_NAME)
+                                val numberIdx = cursor.getColumnIndex(CallLog.Calls.NUMBER)
+                                val dateIdx = cursor.getColumnIndex(CallLog.Calls.DATE)
+
+                                while (cursor.moveToNext()) {
+                                    val name = if (nameIdx != -1) cursor.getString(nameIdx) else null
+                                    val number = if (numberIdx != -1) cursor.getString(numberIdx) else "Unknown"
+                                    val date = if (dateIdx != -1) cursor.getLong(dateIdx) else 0L
+
+                                    missedCalls.add(mapOf(
+                                        "name" to (name ?: number),
+                                        "number" to number,
+                                        "timestamp" to date
+                                    ))
+                                }
+                            }
+                            result.success(missedCalls)
+                        }
+                    } catch (e: Exception) {
+                        result.error("ERROR", e.message, null)
+                    }
+                }
+                "testReminderSound" -> {
+                    try {
+                        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        val ringtone = RingtoneManager.getRingtone(applicationContext, soundUri)
+                        ringtone?.play()
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("ERROR", e.message, null)

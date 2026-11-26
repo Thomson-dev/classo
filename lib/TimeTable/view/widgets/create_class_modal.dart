@@ -1,7 +1,9 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../../database/app_database.dart';
 import '../../../home/model/home.dart';
+import '../../../shared/analytics_service.dart';
 import '../../model/timetable_subject.dart';
 import '../../model/create_class_model.dart';
 
@@ -67,6 +69,8 @@ class _CreateClassModalState extends State<CreateClassModal> {
       _draft.endTime = TimeOfDay(hour: s.endHour, minute: s.endMinute);
       _draft.weekdays = {s.weekday};
       _draft.color = Color(s.colorValue);
+    } else {
+      _draft.weekdays = {DateTime.now().weekday};
     }
   }
 
@@ -81,19 +85,86 @@ class _CreateClassModalState extends State<CreateClassModal> {
 
   Future<void> _pickTime({required bool isStartTime}) async {
     final initial = isStartTime ? _draft.startTime : _draft.endTime;
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: initial,
+    final now = DateTime.now();
+    var selectedDateTime = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      initial.hour,
+      initial.minute,
     );
-    if (picked != null) {
-      setState(() {
-        if (isStartTime) {
-          _draft.startTime = picked;
-        } else {
-          _draft.endTime = picked;
-        }
-      });
-    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (BuildContext bottomSheetContext) {
+        return SafeArea(
+          child: SizedBox(
+            height: 280,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        isStartTime ? 'Start Time' : 'End Time',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: _dark,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          Navigator.of(bottomSheetContext).pop();
+                        },
+                        child: const Text(
+                          'Done',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: _blue,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: CupertinoDatePicker(
+                    mode: CupertinoDatePickerMode.time,
+                    initialDateTime: selectedDateTime,
+                    use24hFormat: false,
+                    minuteInterval: 5,
+                    onDateTimeChanged: (DateTime newDateTime) {
+                      selectedDateTime = newDateTime;
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    setState(() {
+      final pickedTime = TimeOfDay(
+        hour: selectedDateTime.hour,
+        minute: selectedDateTime.minute,
+      );
+      if (isStartTime) {
+        _draft.startTime = pickedTime;
+      } else {
+        _draft.endTime = pickedTime;
+      }
+    });
   }
 
 
@@ -134,6 +205,10 @@ class _CreateClassModalState extends State<CreateClassModal> {
       );
 
       await AppDatabase.instance.insertSubject(subject.toMap());
+      await AnalyticsService.instance.logClassAdded(
+        courseCode: subject.courseCode,
+        title: subject.title,
+      );
     }
 
     if (mounted) {
@@ -143,9 +218,11 @@ class _CreateClassModalState extends State<CreateClassModal> {
 
 
   String _formatTime(TimeOfDay t) {
-    final hour = t.hour.toString().padLeft(2, '0');
+    final period = t.period == DayPeriod.pm ? 'PM' : 'AM';
+    final h12 = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
+    final hour = h12.toString().padLeft(2, '0');
     final minute = t.minute.toString().padLeft(2, '0');
-    return '$hour:$minute';
+    return '$hour:$minute $period';
   }
 
   @override
@@ -161,6 +238,8 @@ class _CreateClassModalState extends State<CreateClassModal> {
       {'name': 'Wed', 'day': DateTime.wednesday},
       {'name': 'Thu', 'day': DateTime.thursday},
       {'name': 'Fri', 'day': DateTime.friday},
+      {'name': 'Sat', 'day': DateTime.saturday},
+      {'name': 'Sun', 'day': DateTime.sunday},
     ];
 
     return Padding(
@@ -246,7 +325,7 @@ class _CreateClassModalState extends State<CreateClassModal> {
                     Row(
                       children: [
                         SizedBox(
-                          width: 105,
+                          width: 125,
                           child: TextField(
                             controller: _courseCodeController,
                             textCapitalization: TextCapitalization.characters,
@@ -329,13 +408,14 @@ class _CreateClassModalState extends State<CreateClassModal> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Row(
-                      children: days.map((item) {
-                        final dayInt = item['day'] as int;
-                        final isSelected = _draft.weekdays.contains(dayInt);
-                        return Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 2.5),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: days.map((item) {
+                          final dayInt = item['day'] as int;
+                          final isSelected = _draft.weekdays.contains(dayInt);
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(12),
                               onTap: () {
@@ -350,7 +430,11 @@ class _CreateClassModalState extends State<CreateClassModal> {
                                 });
                               },
                               child: Container(
-                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                constraints: const BoxConstraints(minWidth: 48),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
                                 decoration: BoxDecoration(
                                   color: isSelected ? _blue : Colors.white,
                                   borderRadius: BorderRadius.circular(12),
@@ -361,14 +445,15 @@ class _CreateClassModalState extends State<CreateClassModal> {
                                     style: TextStyle(
                                       color: isSelected ? Colors.white : _dark,
                                       fontWeight: FontWeight.w700,
+                                      fontSize: 13,
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        );
-                      }).toList(),
+                          );
+                        }).toList(),
+                      ),
                     ),
                     const SizedBox(height: 16),
 
@@ -523,7 +608,7 @@ class _CreateClassModalState extends State<CreateClassModal> {
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 12,
-                      runSpacing: 8,
+                      runSpacing: 12,
                       children: defaultClassColors.map((Color c) {
                         final isSelected = _draft.color.toARGB32() == c.toARGB32();
                         return GestureDetector(
@@ -532,20 +617,46 @@ class _CreateClassModalState extends State<CreateClassModal> {
                               _draft.color = c;
                             });
                           },
-                          child: Container(
-                            width: 36,
-                            height: 36,
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOutCubic,
+                            width: 40,
+                            height: 40,
+                            padding: EdgeInsets.all(isSelected ? 3 : 0),
                             decoration: BoxDecoration(
-                              color: c,
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: isSelected ? _dark : Colors.transparent,
-                                width: 2.5,
+                                color: isSelected ? _blue : Colors.transparent,
+                                width: 2,
                               ),
                             ),
-                            child: isSelected
-                                ? const Icon(Icons.check, size: 18, color: _dark)
-                                : null,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              decoration: BoxDecoration(
+                                color: c,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: isSelected ? 2 : 1,
+                                ),
+                                boxShadow: isSelected
+                                    ? [
+                                        BoxShadow(
+                                          color: c.withValues(alpha: 0.6),
+                                          blurRadius: 6,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: isSelected
+                                  ? const Icon(
+                                      Icons.check,
+                                      size: 16,
+                                      color: _dark,
+                                    )
+                                  : null,
+                            ),
                           ),
                         );
                       }).toList(),
